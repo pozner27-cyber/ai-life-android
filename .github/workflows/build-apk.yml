@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -30,3 +33,13 @@ jobs:
         with:
           name: AI-LIFE-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk AI-LIFE.apk
+      - name: Publish as a direct download (latest release)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: AI LIFE - latest build
+          body: "Download AI-LIFE.apk on your Android phone and tap it to install. Demo prototype — all data is sample data."
+          files: AI-LIFE.apk
+          make_latest: true

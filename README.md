@@ -4,6 +4,8 @@ Android app (APK) for the AI LIFE prototype. It is built with Capacitor, a free,
 
 ## Getting the APK
 
+**Direct download on the phone:** https://github.com/pozner27-cyber/ai-life-android/releases/latest/download/AI-LIFE.apk
+
 - **GitHub (free):** every push to `main` builds the APK automatically. Open the **Actions** tab, select the latest run, and download **AI-LIFE-apk**.
 - **On Windows:** install Android Studio (free), open it once, then double-click `build-apk.bat`.
 
