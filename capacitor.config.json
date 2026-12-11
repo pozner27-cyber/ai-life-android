@@ -1,0 +1,9 @@
+{
+  "appId": "com.ailife.app",
+  "appName": "AI LIFE",
+  "webDir": "www",
+  "backgroundColor": "#060a14",
+  "android": {
+    "backgroundColor": "#060a14"
+  }
+}
