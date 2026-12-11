@@ -5,5 +5,13 @@
   "backgroundColor": "#060a14",
   "android": {
     "backgroundColor": "#060a14"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    },
+    "LocalNotifications": {
+      "iconColor": "#2F6BFF"
+    }
   }
 }
