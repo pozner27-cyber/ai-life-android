@@ -44,7 +44,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add site/AI-LIFE.apk site/.well-known/assetlinks.json
+          git add -f site/AI-LIFE.apk site/.well-known/assetlinks.json
           git commit -m "AI LIFE APK + assetlinks"
           for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
       - name: Also publish as a direct download (latest release)
