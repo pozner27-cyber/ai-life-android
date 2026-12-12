@@ -1,0 +1,64 @@
+name: Build AI LIFE APK (installs the live site as an app)
+on:
+  push:
+    branches: [main]
+    paths: ['.github/apk-options.json', '.github/workflows/build-twa-apk.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait until the site is live (PWABuilder downloads the icons from it)
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sfI https://ai-life-5a32b.web.app/icons/icon-512.png >/dev/null && curl -sf https://ai-life-5a32b.web.app/manifest.webmanifest >/dev/null; then echo live; exit 0; fi
+            sleep 20
+          done
+          echo "site not live yet"; exit 1
+      - name: Build the APK with PWABuilder
+        run: |
+          set -euo pipefail
+          SVC=https://pwabuilder-cloudapk.azurewebsites.net
+          R=$(curl -sSf -X POST "$SVC/enqueuePackageJob" -H 'content-type: application/json' --data @.github/apk-options.json)
+          ID=$(echo "$R" | jq -r .id); TOKEN=$(echo "$R" | jq -r .accessToken)
+          echo "::add-mask::$TOKEN"
+          QID=$(jq -rn --arg v "$ID" '$v|@uri')
+          for i in $(seq 1 60); do
+            S=$(curl -sSf "$SVC/getPackageJob?id=$QID" -H "Authorization: Bearer $TOKEN")
+            ST=$(echo "$S" | jq -r .status); echo "status: $ST"
+            if [ "$ST" = "Completed" ]; then break; fi
+            if [ "$ST" = "Failed" ]; then echo "$S" | jq -r '.logs[]?'; exit 1; fi
+            sleep 10
+          done
+          [ "$ST" = "Completed" ] || { echo "timed out"; exit 1; }
+          curl -sSf "$SVC/downloadPackageZip?id=$QID" -H "Authorization: Bearer $TOKEN" -o pkg.zip
+          mkdir -p pkg && unzip -o pkg.zip -d pkg && ls -la pkg
+          cp "$(ls pkg/*.apk | head -1)" site/AI-LIFE.apk
+          cp "$(ls pkg/*.apk | head -1)" AI-LIFE.apk
+          mkdir -p site/.well-known && cp pkg/assetlinks.json site/.well-known/assetlinks.json
+          rm -rf pkg pkg.zip
+      - name: Commit the APK + app link to the site (deploys automatically)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/AI-LIFE.apk site/.well-known/assetlinks.json
+          git commit -m "AI LIFE APK + assetlinks"
+          for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
+      - name: Also publish as a direct download (latest release)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: AI LIFE - latest
+          body: "Install AI-LIFE.apk on your Android phone. It opens https://ai-life-5a32b.web.app and updates itself automatically."
+          files: AI-LIFE.apk
+          make_latest: true
+      - name: Deploy the site with the new APK + app link
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ai-life-5a32b
+          channelId: live
