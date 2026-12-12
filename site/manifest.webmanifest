@@ -1,0 +1,38 @@
+{
+ "name": "AI LIFE — הסוכן האישי שלך",
+ "short_name": "AI LIFE",
+ "description": "סוכן AI אישי: מזג אוויר, שערי מטבע, מידע, מוזיקה ואוטומציות — בחינם",
+ "lang": "he",
+ "dir": "rtl",
+ "id": "./",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "any",
+ "background_color": "#060a14",
+ "theme_color": "#060a14",
+ "categories": [
+  "productivity",
+  "lifestyle"
+ ],
+ "icons": [
+  {
+   "src": "icons/icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icons/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icons/maskable-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}

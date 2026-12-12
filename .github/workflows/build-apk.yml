@@ -1,9 +1,8 @@
 name: Build AI LIFE APK
 
+# Old Capacitor build — kept for reference, runs only manually now.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 
 permissions:
   contents: write
