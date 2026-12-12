@@ -1,8 +1,11 @@
 name: Build AI LIFE APK
 
-# Old Capacitor build — kept for reference, runs only manually now.
+# The AI LIFE app: its own web view that loads https://ai-life-5a32b.web.app (content updates by itself).
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['android/**', 'capacitor.config.json', 'package.json', '.github/workflows/build-apk.yml']
 
 permissions:
   contents: write
@@ -23,22 +26,27 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - run: npm ci
       - run: npx cap sync android
-      - name: Build debug APK
+      - name: Build the APK (fixed signing key when available, so new versions install as updates)
         working-directory: android
+        env:
+          KS_B64: ${{ secrets.AILIFE_KEYSTORE_B64 }}
+          AILIFE_KEYSTORE_PASSWORD: ${{ secrets.AILIFE_KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
-        with:
-          name: AI-LIFE-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-      - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk AI-LIFE.apk
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/ailife.jks"
+            export AILIFE_KEYSTORE="$RUNNER_TEMP/ailife.jks"
+            ./gradlew assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk ../AI-LIFE.apk
+          else
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk ../AI-LIFE.apk
+          fi
       - name: Publish as a direct download (latest release)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: AI LIFE - latest build
-          body: "Download AI-LIFE.apk on your Android phone and tap it to install. Demo prototype — all data is sample data."
+          body: "Install AI-LIFE.apk on your Android phone. The app loads https://ai-life-5a32b.web.app, so it stays up to date by itself."
           files: AI-LIFE.apk
           make_latest: true

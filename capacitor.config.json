@@ -13,5 +13,10 @@
     "LocalNotifications": {
       "iconColor": "#2F6BFF"
     }
+  },
+  "server": {
+    "url": "https://ai-life-5a32b.web.app",
+    "androidScheme": "https",
+    "cleartext": true
   }
 }

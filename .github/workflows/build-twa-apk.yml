@@ -1,8 +1,6 @@
 name: Build AI LIFE APK (installs the live site as an app)
+# Replaced by build-apk.yml (own web view, no browser recolouring). Manual only.
 on:
-  push:
-    branches: [main]
-    paths: ['.github/apk-options.json', '.github/workflows/build-twa-apk.yml']
   workflow_dispatch:
 permissions:
   contents: write
