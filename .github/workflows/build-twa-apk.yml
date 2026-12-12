@@ -36,7 +36,6 @@ jobs:
           [ "$ST" = "Completed" ] || { echo "timed out"; exit 1; }
           curl -sSf "$SVC/downloadPackageZip?id=$QID" -H "Authorization: Bearer $TOKEN" -o pkg.zip
           mkdir -p pkg && unzip -o pkg.zip -d pkg && ls -la pkg
-          cp "$(ls pkg/*.apk | head -1)" site/AI-LIFE.apk
           cp "$(ls pkg/*.apk | head -1)" AI-LIFE.apk
           mkdir -p site/.well-known && cp pkg/assetlinks.json site/.well-known/assetlinks.json
           rm -rf pkg pkg.zip
@@ -44,8 +43,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f site/AI-LIFE.apk site/.well-known/assetlinks.json
-          git commit -m "AI LIFE APK + assetlinks"
+          git add -f site/.well-known/assetlinks.json
+          git commit -m "AI LIFE app link (assetlinks)" || true
           for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
       - name: Also publish as a direct download (latest release)
         uses: softprops/action-gh-release@v2
