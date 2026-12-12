@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.web.ai_life_5a32b.ailife",
+        "sha256_cert_fingerprints": ["5D:1C:19:BC:29:AC:DE:5F:93:0C:FB:B1:70:72:91:03:7F:68:07:AA:EB:3A:81:17:A4:B5:01:15:02:3A:7E:7C"]
+      }
+    }]
