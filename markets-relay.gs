@@ -10,6 +10,7 @@ function doGet(e) {
   var out;
   try {
     if (p.action === 'search') out = search_(String(p.q || '').slice(0, 60));
+    else if (p.action === 'news') out = news_(String(p.feed || 'breaking'));
     else if (p.action === 'ali') out = aliSearch_(String(p.q || '').slice(0, 100), Number(p.page) || 1, String(p.sort || ''));
     else out = quotes_(String(p.symbols || ''), String(p.range || '1mo'));
   } catch (err) {
@@ -109,5 +110,28 @@ function aliSearch_(q, page, sort) {
              url: x.promotion_link || x.product_detail_url };
   }) };
   cache.put(ck, JSON.stringify(out), 1800);
+  return out;
+}
+
+// ---- ynet news (public RSS feeds) ----
+var NEWS_FEEDS = { breaking: '1854', news: '2', sport: '3', economy: '6', digital: '544', culture: '538' };
+function news_(feed) {
+  var id = NEWS_FEEDS[feed] || NEWS_FEEDS.breaking;
+  var cache = CacheService.getScriptCache(), ck = 'news:' + id;
+  var hit = cache.get(ck);
+  if (hit) return JSON.parse(hit);
+  var r = UrlFetchApp.fetch('https://www.ynet.co.il/Integration/StoryRss' + id + '.xml', { headers: UA, muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return { error: 'news-http-' + r.getResponseCode() };
+  var root = XmlService.parse(r.getContentText()).getRootElement();
+  var items = root.getChild('channel').getChildren('item').slice(0, 30).map(function (it) {
+    var desc = String(it.getChildText('description') || '');
+    var img = (desc.match(/<img[^>]+src=['"]([^'"]+)['"]/i) || [])[1] || '';
+    var text = desc.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+    var ts = Date.parse(it.getChildText('pubDate') || '');
+    return { title: String(it.getChildText('title') || '').trim(), link: String(it.getChildText('link') || '').trim().replace(/^http:/, 'https:'),
+             text: text, image: img, time: isNaN(ts) ? null : ts };
+  }).filter(function (x) { return x.title && /^https:\/\/(www\.)?ynet\.co\.il\//.test(x.link); });
+  var out = { feed: feed, source: 'ynet', items: items, fetched: Date.now() };
+  cache.put(ck, JSON.stringify(out), 180);
   return out;
 }
