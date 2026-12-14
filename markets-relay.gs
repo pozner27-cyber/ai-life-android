@@ -192,7 +192,7 @@ function ask_(q, lang) {
   if (!key) return { error: 'ask-not-configured' };
   var he = lang !== 'en';
   var cache = CacheService.getScriptCache();
-  var ck = 'ask3:' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, lang + '|' + q, Utilities.Charset.UTF_8));
+  var ck = 'ask4:' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, lang + '|' + q, Utilities.Charset.UTF_8));
   var hit = cache.get(ck);
   if (hit) return JSON.parse(hit);
   var today = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM-dd HH:mm');
@@ -200,10 +200,14 @@ function ask_(q, lang) {
   var ctx = docs.map(function (d, i) { return '[' + (i + 1) + '] ' + d.title + '\n' + d.text; }).join('\n\n').slice(0, 12000);
   var sys = he
     ? 'אתה העוזר של האפליקציה AI LIFE. ענה בעברית, בצורה מדויקת, ברורה ותמציתית (עד כ-200 מילים אלא אם ביקשו יותר). ' +
-      'כשמצורפים מקורות, התבסס עליהם קודם כול. אל תמציא עובדות, מספרים או אירועים. אם השאלה דורשת מידע עדכני (מזג אוויר, מחירים, חדשות, תוצאות) שאינו מופיע במקורות, אמור במפורש שאין לך את המידע העדכני. ' +
+      'מצורפים מקורות שנמצאו בחיפוש; חלקם עשויים להיות לא רלוונטיים – התעלם מהם. השתמש במקורות לעובדות ספציפיות, ולשאלות כלליות (הסברים, איך עושים, עצות) השתמש גם בידע הכללי שלך כדי לתת תשובה מלאה ומועילה. ' +
+      'אל תמציא עובדות, מספרים או אירועים. אם השאלה דורשת מידע עדכני (מזג אוויר, מחירים, חדשות, תוצאות) שאינו במקורות, אמור במפורש שאין לך מידע עדכני. אל תפתח במילים "על פי המקורות". ' +
+      'בשורה האחרונה כתוב בדיוק: SOURCES: ואחריו מספרי המקורות שבאמת השתמשת בהם, מופרדים בפסיקים (או SOURCES: none). ' +
       'אל תשתמש בכוכביות או ב-Markdown כבד; רשימות קצרות עם מקפים מותרות. התאריך והשעה עכשיו בישראל: ' + today + '.'
     : 'You are the assistant of the AI LIFE app. Answer in English, accurately, clearly and concisely (about 200 words unless asked for more). ' +
-      'When sources are attached, rely on them first. Never invent facts, numbers or events. If the question needs current data (weather, prices, news, results) that is not in the sources, say clearly that you do not have current information. ' +
+      'Search results are attached; some may be irrelevant - ignore those. Use them for specific facts, and for general questions (explanations, how-to, advice) also use your general knowledge to give a complete, useful answer. ' +
+      'Never invent facts, numbers or events. If the question needs current data (weather, prices, news, results) that is not in the sources, say clearly that you do not have current information. Do not start with "According to the sources". ' +
+      'On the last line write exactly: SOURCES: followed by the numbers of the sources you actually used, comma-separated (or SOURCES: none). ' +
       'Avoid heavy Markdown; short dash lists are fine. Current date and time in Israel: ' + today + '.';
   var user = ctx ? (he ? 'מקורות:\n' : 'Sources:\n') + ctx + '\n\n' + (he ? 'השאלה: ' : 'Question: ') + q : q;
   var lastErr = '', tried = [];
@@ -228,7 +232,13 @@ function ask_(q, lang) {
       if (!w || !w.uri || seen[w.title]) return false; seen[w.title] = 1; return true;
     }).slice(0, 6).map(function (w) { return { title: w.title || '', url: w.uri }; });
   } else {
-    sources = docs.slice(0, 6).map(function (d) { return { title: d.title, url: d.url }; });
+    var m = text.match(/\n?\s*SOURCES:\s*([^\n]*)\s*$/i);
+    var picked = [];
+    if (m) {
+      text = text.slice(0, m.index).trim();
+      picked = (m[1].match(/\d+/g) || []).map(Number).filter(function (n) { return n >= 1 && n <= docs.length; });
+    }
+    sources = picked.filter(function (n, i, a) { return a.indexOf(n) === i; }).slice(0, 6).map(function (n) { return { title: docs[n - 1].title, url: docs[n - 1].url }; });
   }
   var out = { answer: text, model: model, grounded: grounded, basis: grounded ? 'google' : (docs.length ? 'sources' : 'model'), sources: sources, at: Date.now(), tried: tried };
   cache.put(ck, JSON.stringify(out), 600);
