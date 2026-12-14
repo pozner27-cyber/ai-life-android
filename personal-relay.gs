@@ -10,6 +10,9 @@
  */
 
 var PROPS = PropertiesService.getScriptProperties();
+// The "Anyone" web-app address of this script (what the app calls) and the AI LIFE app itself.
+var API_URL = 'https://script.google.com/macros/s/AKfycbzeTqNPmqxdSYNIq-GScYKt8SMhSQmlsIMPJ0TD8N5_O4H9jv7cKaU7ZcyLnnL5RW6-/exec';
+var APP_URL = 'https://ai-life-5a32b.web.app/';
 var MARKET_RELAY = 'https://script.google.com/macros/s/AKfycbzAh_kCXJm4pqx5-cHghWFS3CriJkIBj__42nnqBWChsI66BjcNfeIMB5cQpg8gssMX/exec';
 
 function setup() {
@@ -18,6 +21,7 @@ function setup() {
     token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
     PROPS.setProperty('APP_TOKEN', token);
   }
+  PROPS.setProperty('OWNER', Session.getEffectiveUser().getEmail());
   // touch each service once so Google asks for all permissions now
   GmailApp.getInboxUnreadCount();
   CalendarApp.getDefaultCalendar().getName();
@@ -37,6 +41,7 @@ function authed_(p) {
 
 function doGet(e) {
   var p = (e && e.parameter) || {};
+  if (p.action === 'pair') return pair_();
   if (!authed_(p)) return json_({ error: 'unauthorized' });
   try {
     var out;
@@ -186,4 +191,30 @@ function doPost(e) {
   }
   tg_('sendMessage', { chat_id: m.chat.id, text: reply.slice(0, 4000) });
   return json_({ ok: true });
+}
+
+/**
+ * One-click connect. Served by a second deployment that runs as the visitor ("user accessing",
+ * only the owner): Google itself confirms who is signed in, and only the owner gets the link that
+ * hands the app its address and token (in the #fragment, so it never reaches any server).
+ */
+function pair_() {
+  var who = '';
+  try { who = Session.getActiveUser().getEmail(); } catch (err) { /* not signed in */ }
+  var owner = PROPS.getProperty('OWNER');
+  var page;
+  if (!owner || !PROPS.getProperty('APP_TOKEN')) {
+    page = '<p>הסקריפט עוד לא הופעל. פתח אותו בעורך ולחץ ▷ הפעלה על setup.</p>';
+  } else if (!who || who.toLowerCase() !== owner.toLowerCase()) {
+    page = '<p>רק בעל החשבון (' + owner.replace(/(.).*(@.*)/, '$1***$2') + ') יכול לחבר את AI LIFE.</p>';
+  } else {
+    var link = APP_URL + '#pair=' + encodeURIComponent(Utilities.base64EncodeWebSafe(JSON.stringify({ u: API_URL, t: PROPS.getProperty('APP_TOKEN') })));
+    page = '<h2>AI LIFE ✓</h2><p>החשבון ' + owner + ' מוכן לחיבור.</p>' +
+      '<a class="b" href="' + link + '" target="_top">חזרה ל-AI LIFE והשלמת החיבור</a>' +
+      '<script>try{window.top.location.replace(' + JSON.stringify(link) + ')}catch(e){}</script>';
+  }
+  return HtmlService.createHtmlOutput(
+    '<meta name="viewport" content="width=device-width,initial-scale=1"><div dir="rtl" style="font-family:system-ui,Arial;max-width:420px;margin:12vh auto;text-align:center;color:#e8eefc;background:#0b1230;padding:28px;border-radius:20px">' +
+    '<style>.b{display:inline-block;margin-top:14px;padding:12px 20px;border-radius:12px;background:linear-gradient(90deg,#22d3ee,#2f6bff,#8b5cf6);color:#fff;text-decoration:none;font-weight:700}</style>' + page + '</div>')
+    .setTitle('AI LIFE – חיבור Google').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
