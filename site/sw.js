@@ -1,6 +1,6 @@
 // AI LIFE service worker (Firebase Hosting, ai-life-5a32b.web.app). Network-first for the page so updates
-// show up on the next open; cached copy when offline. Version: 6c70711de3
-const C = "ailife-6c70711de3";
+// show up on the next open; cached copy when offline. Version: a22b7ca763
+const C = "ailife-a22b7ca763";
 const ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/maskable-512.png", "./fonts/rubik-hebrew-wght-normal.woff2", "./fonts/rubik-latin-wght-normal.woff2"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(C).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
