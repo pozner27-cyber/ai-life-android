@@ -212,8 +212,7 @@ function pair_() {
     var web = APP_URL + '#pair=' + encodeURIComponent(data);
     var app = 'ailife://pair?d=' + encodeURIComponent(data);
     page = '<h2>AI LIFE ✓</h2><p>החשבון ' + owner + ' מוכן לחיבור.</p>' +
-      '<a class="b" href="' + app + '" target="_top">📱 חזרה לאפליקציה בטלפון</a><br>' +
-      '<a class="b" style="background:#1e2a55" href="' + web + '" target="_top">💻 המשך באתר / במחשב</a>';
+      '<a class="b" href="' + web + '" target="_top">המשך להשלמת החיבור ←</a>';
   }
   return HtmlService.createHtmlOutput(
     '<meta name="viewport" content="width=device-width,initial-scale=1"><div dir="rtl" style="font-family:system-ui,Arial;max-width:420px;margin:12vh auto;text-align:center;color:#e8eefc;background:#0b1230;padding:28px;border-radius:20px">' +
