@@ -11,6 +11,7 @@ function doGet(e) {
   try {
     if (p.action === 'search') out = search_(String(p.q || '').slice(0, 60));
     else if (p.action === 'ask') out = ask_(String(p.q || '').slice(0, 1500), String(p.lang || 'he'));
+    else if (p.action === 'models') out = models_();
     else if (p.action === 'askstatus') out = { configured: !!PropertiesService.getScriptProperties().getProperty('GEMINI_KEY') };
     else if (p.action === 'news') out = news_(String(p.feed || 'breaking'));
     else if (p.action === 'ali') out = aliSearch_(String(p.q || '').slice(0, 100), Number(p.page) || 1, String(p.sort || ''));
@@ -138,46 +139,106 @@ function news_(feed) {
   return out;
 }
 
-// ---- Gemini answers grounded with Google Search (free Google AI Studio key in Script properties: GEMINI_KEY) ----
-var ASK_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+// ---- AI answers: Gemini (free Google AI Studio key in Script properties: GEMINI_KEY) ----
+// Google Search grounding isn't included in the free tier, so the relay gathers free sources itself
+// (Wikipedia he/en, DuckDuckGo, ynet headlines for news questions) and Gemini answers from them.
+var ASK_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.1-flash-lite'];
+
+function gemini_(model, body, key) {
+  var r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+    method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true,
+    headers: { 'x-goog-api-key': key } });
+  return { code: r.getResponseCode(), json: r.getResponseCode() === 200 ? JSON.parse(r.getContentText()) : null, text: r.getContentText().slice(0, 300) };
+}
+
+function fetchJson_(url) {
+  try {
+    var r = UrlFetchApp.fetch(url, { headers: UA, muteHttpExceptions: true });
+    return r.getResponseCode() === 200 ? JSON.parse(r.getContentText()) : null;
+  } catch (e) { return null; }
+}
+
+/** Top Wikipedia articles (intro text) for the question, in one language. */
+function wiki_(q, wl) {
+  var s = fetchJson_('https://' + wl + '.wikipedia.org/w/api.php?action=query&list=search&srlimit=3&format=json&srsearch=' + encodeURIComponent(q));
+  var hits = (s && s.query && s.query.search) || [];
+  if (!hits.length) return [];
+  var titles = hits.map(function (h) { return h.title; }).join('|');
+  var x = fetchJson_('https://' + wl + '.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&exchars=1800&redirects=1&format=json&titles=' + encodeURIComponent(titles));
+  var pages = (x && x.query && x.query.pages) || {};
+  return Object.keys(pages).map(function (k) { return pages[k]; }).filter(function (p) { return p.extract; }).map(function (p) {
+    return { title: p.title + ' – ' + (wl === 'he' ? 'ויקיפדיה' : 'Wikipedia'), url: 'https://' + wl + '.wikipedia.org/wiki/' + encodeURIComponent(p.title.replace(/ /g, '_')), text: p.extract };
+  });
+}
+
+function gather_(q, he) {
+  var docs = [];
+  docs = docs.concat(wiki_(q, he ? 'he' : 'en'));
+  docs = docs.concat(wiki_(q, he ? 'en' : 'he').slice(0, 2));
+  var d = fetchJson_('https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q=' + encodeURIComponent(q));
+  if (d && d.AbstractText) docs.push({ title: (d.Heading || q) + ' – ' + (d.AbstractSource || 'DuckDuckGo'), url: d.AbstractURL || 'https://duckduckgo.com', text: d.AbstractText });
+  if (/היום|אתמול|השבוע|עכשיו|חדשות|מבזק|קרה|הודיע|נבחר|מלחמה|בחירות|today|yesterday|this week|news|latest|current|announced|happened/i.test(q)) {
+    try {
+      var n = news_('breaking');
+      if (n && n.items && n.items.length) docs.push({ title: 'מבזקי ynet', url: 'https://www.ynet.co.il/news/category/184', text: n.items.slice(0, 20).map(function (i) { return '- ' + i.title; }).join('\n') });
+    } catch (e) { /* optional */ }
+  }
+  return docs;
+}
+
 function ask_(q, lang) {
   if (!q) return { error: 'empty' };
   var key = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY');
   if (!key) return { error: 'ask-not-configured' };
   var he = lang !== 'en';
   var cache = CacheService.getScriptCache();
-  var ck = 'ask:' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, lang + '|' + q, Utilities.Charset.UTF_8));
+  var ck = 'ask3:' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, lang + '|' + q, Utilities.Charset.UTF_8));
   var hit = cache.get(ck);
   if (hit) return JSON.parse(hit);
   var today = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM-dd HH:mm');
+  var docs = gather_(q, he);
+  var ctx = docs.map(function (d, i) { return '[' + (i + 1) + '] ' + d.title + '\n' + d.text; }).join('\n\n').slice(0, 12000);
   var sys = he
-    ? 'אתה העוזר של האפליקציה AI LIFE. ענה בעברית, בצורה מדויקת, ברורה ותמציתית (עד כ-200 מילים אלא אם ביקשו יותר). השתמש בחיפוש Google לכל עובדה עדכנית או ספציפית. אל תמציא עובדות; אם אינך בטוח, אמור זאת. אל תשתמש בכוכביות או בעיצוב Markdown כבד; רשימות קצרות עם מקפים מותרות. התאריך והשעה עכשיו בישראל: ' + today + '.'
-    : 'You are the assistant of the AI LIFE app. Answer in English, accurately, clearly and concisely (about 200 words unless asked for more). Use Google Search for any current or specific fact. Never invent facts; say so if unsure. Avoid heavy Markdown; short dash lists are fine. Current date and time in Israel: ' + today + '.';
-  var lastErr = '';
-  for (var i = 0; i < ASK_MODELS.length * 2; i++) {
-    var model = ASK_MODELS[i % ASK_MODELS.length];
-    var grounded = i < ASK_MODELS.length; // first try every model with Google Search, then without
-    var body = { systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: q }] }],
-                 generationConfig: { temperature: 0.3, maxOutputTokens: 1200 } };
-    if (grounded) body.tools = [{ google_search: {} }];
-    var r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
-      method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true,
-      headers: { 'x-goog-api-key': key } });
-    var code = r.getResponseCode();
-    if (code !== 200) { lastErr = code + ' ' + r.getContentText().slice(0, 200); continue; }
-    var j = JSON.parse(r.getContentText());
-    var c = (j.candidates || [])[0];
-    var text = c && c.content && c.content.parts ? c.content.parts.map(function (x) { return x.text || ''; }).join('').trim() : '';
-    if (!text) { lastErr = 'empty-answer'; continue; }
-    var gm = c.groundingMetadata || {};
-    var seen = {};
-    var sources = (gm.groundingChunks || []).map(function (ch) { return ch.web; }).filter(function (w) {
+    ? 'אתה העוזר של האפליקציה AI LIFE. ענה בעברית, בצורה מדויקת, ברורה ותמציתית (עד כ-200 מילים אלא אם ביקשו יותר). ' +
+      'כשמצורפים מקורות, התבסס עליהם קודם כול. אל תמציא עובדות, מספרים או אירועים. אם השאלה דורשת מידע עדכני (מזג אוויר, מחירים, חדשות, תוצאות) שאינו מופיע במקורות, אמור במפורש שאין לך את המידע העדכני. ' +
+      'אל תשתמש בכוכביות או ב-Markdown כבד; רשימות קצרות עם מקפים מותרות. התאריך והשעה עכשיו בישראל: ' + today + '.'
+    : 'You are the assistant of the AI LIFE app. Answer in English, accurately, clearly and concisely (about 200 words unless asked for more). ' +
+      'When sources are attached, rely on them first. Never invent facts, numbers or events. If the question needs current data (weather, prices, news, results) that is not in the sources, say clearly that you do not have current information. ' +
+      'Avoid heavy Markdown; short dash lists are fine. Current date and time in Israel: ' + today + '.';
+  var user = ctx ? (he ? 'מקורות:\n' : 'Sources:\n') + ctx + '\n\n' + (he ? 'השאלה: ' : 'Question: ') + q : q;
+  var lastErr = '', tried = [];
+  // 1) Gemini with Google Search (works only if the project ever gets grounding quota)
+  var g = gemini_(ASK_MODELS[0], { systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: q }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0.3, maxOutputTokens: 1200 } }, key);
+  var used = null, grounded = false, model = ASK_MODELS[0];
+  if (g.code === 200) { used = g.json; grounded = true; } else tried.push(model + '+search: ' + g.code);
+  // 2) Gemini with the sources gathered above
+  for (var i = 0; !used && i < ASK_MODELS.length; i++) {
+    model = ASK_MODELS[i];
+    var r = gemini_(model, { systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature: 0.3, maxOutputTokens: 1200 } }, key);
+    if (r.code === 200) used = r.json; else { lastErr = r.code + ' ' + r.text; tried.push(model + ': ' + r.code); }
+  }
+  if (!used) return { error: /^429/.test(lastErr) ? 'ask-quota' : /^40[03]/.test(lastErr) ? 'ask-key' : 'ask-failed', tried: tried };
+  var c = (used.candidates || [])[0];
+  var text = c && c.content && c.content.parts ? c.content.parts.map(function (x) { return x.text || ''; }).join('').trim() : '';
+  if (!text) return { error: 'ask-failed', tried: tried.concat(['empty']) };
+  var sources;
+  if (grounded) {
+    var gm = c.groundingMetadata || {}, seen = {};
+    sources = (gm.groundingChunks || []).map(function (ch) { return ch.web; }).filter(function (w) {
       if (!w || !w.uri || seen[w.title]) return false; seen[w.title] = 1; return true;
     }).slice(0, 6).map(function (w) { return { title: w.title || '', url: w.uri }; });
-    var out = { answer: text, model: model, grounded: grounded && !!gm.groundingChunks, sources: sources,
-                queries: gm.webSearchQueries || [], at: Date.now() };
-    cache.put(ck, JSON.stringify(out), 600);
-    return out;
+  } else {
+    sources = docs.slice(0, 6).map(function (d) { return { title: d.title, url: d.url }; });
   }
-  return { error: /\b429\b/.test(lastErr) ? 'ask-quota' : /\b40[03]\b/.test(lastErr) ? 'ask-key' : 'ask-failed', detail: lastErr };
+  var out = { answer: text, model: model, grounded: grounded, basis: grounded ? 'google' : (docs.length ? 'sources' : 'model'), sources: sources, at: Date.now(), tried: tried };
+  cache.put(ck, JSON.stringify(out), 600);
+  return out;
+}
+
+function models_() {
+  var key = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY');
+  if (!key) return { error: 'ask-not-configured' };
+  var r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { muteHttpExceptions: true, headers: { 'x-goog-api-key': key } });
+  var j = JSON.parse(r.getContentText());
+  return { models: (j.models || []).filter(function (x) { return (x.supportedGenerationMethods || []).indexOf('generateContent') >= 0; }).map(function (x) { return x.name.replace('models/', ''); }) };
 }
