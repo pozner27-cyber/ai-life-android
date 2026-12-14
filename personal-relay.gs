@@ -48,6 +48,7 @@ function doGet(e) {
     switch (p.action) {
       case 'ping': out = { ok: true, email: Session.getEffectiveUser().getEmail(), telegram: !!PROPS.getProperty('TG_CHAT_ID'), telegramBot: !!PROPS.getProperty('TG_BOT_TOKEN') }; break;
       case 'mail': out = mail_(String(p.q || 'in:inbox'), Number(p.n) || 20); break;
+      case 'thread': out = thread_(String(p.id || '')); break;
       case 'events': out = events_(Number(p.days) || 7, Number(p.from) || 0); break;
       case 'addevent': out = addEvent_(p); break;
       case 'drive': out = drive_(String(p.q || ''), Number(p.n) || 25); break;
@@ -79,6 +80,29 @@ function mail_(q, n) {
         unread: t.isUnread(),
         count: m.length,
         link: 'https://mail.google.com/mail/u/0/#all/' + t.getId(),
+      };
+    }),
+  };
+}
+
+/** One conversation in full: every message with its body (HTML and plain text) and attachment names. Read-only. */
+function thread_(id) {
+  if (!id) throw new Error('missing id');
+  var t = GmailApp.getThreadById(id);
+  if (!t) throw new Error('not found');
+  var msgs = t.getMessages().slice(-20);
+  return {
+    id: id,
+    subject: t.getFirstMessageSubject() || '(ללא נושא)',
+    link: 'https://mail.google.com/mail/u/0/#all/' + id,
+    messages: msgs.map(function (m) {
+      var html = String(m.getBody() || '');
+      return {
+        from: m.getFrom(), to: m.getTo(), cc: m.getCc(),
+        date: m.getDate().getTime(),
+        html: html.length > 300000 ? '' : html,
+        text: String(m.getPlainBody() || '').slice(0, 60000),
+        attachments: m.getAttachments({ includeInlineImages: false }).map(function (a) { return { name: a.getName(), size: a.getSize() }; }),
       };
     }),
   };
