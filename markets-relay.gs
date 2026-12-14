@@ -116,27 +116,63 @@ function aliSearch_(q, page, sort) {
   return out;
 }
 
-// ---- ynet news (public RSS feeds) ----
+// ---- news: ynet (Yedioth) RSS, Israel Hayom RSS, Hamal flashes ----
 var NEWS_FEEDS = { breaking: '1854', news: '2', sport: '3', economy: '6', digital: '544', culture: '538' };
 function news_(feed) {
+  if (feed === 'hamal') return cached_('news:hamal', 120, hamal_);
+  if (feed === 'israelhayom') return cached_('news:ih', 180, function () {
+    return rss_('https://www.israelhayom.co.il/rss.xml', /^https:\/\/(www\.)?israelhayom\.co\.il\//, 'israelhayom', feed);
+  });
   var id = NEWS_FEEDS[feed] || NEWS_FEEDS.breaking;
-  var cache = CacheService.getScriptCache(), ck = 'news:' + id;
-  var hit = cache.get(ck);
+  return cached_('news:' + id, 180, function () {
+    return rss_('https://www.ynet.co.il/Integration/StoryRss' + id + '.xml', /^https:\/\/(www\.)?ynet\.co\.il\//, 'ynet', feed);
+  });
+}
+function cached_(key, secs, make) {
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get(key);
   if (hit) return JSON.parse(hit);
-  var r = UrlFetchApp.fetch('https://www.ynet.co.il/Integration/StoryRss' + id + '.xml', { headers: UA, muteHttpExceptions: true });
+  var out = make();
+  if (out && !out.error) { try { cache.put(key, JSON.stringify(out), secs); } catch (e) { /* too big to cache */ } }
+  return out;
+}
+function rss_(url, allow, source, feed) {
+  var r = UrlFetchApp.fetch(url, { headers: UA, muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) return { error: 'news-http-' + r.getResponseCode() };
   var root = XmlService.parse(r.getContentText()).getRootElement();
+  var media = XmlService.getNamespace('http://search.yahoo.com/mrss/');
   var items = root.getChild('channel').getChildren('item').slice(0, 30).map(function (it) {
     var desc = String(it.getChildText('description') || '');
-    var img = (desc.match(/<img[^>]+src=['"]([^'"]+)['"]/i) || [])[1] || '';
+    var enc = it.getChild('enclosure'), mc = it.getChild('content', media) || it.getChild('thumbnail', media);
+    var img = (desc.match(/<img[^>]+src=['"]([^'"]+)['"]/i) || [])[1] || (enc && enc.getAttribute('url') ? enc.getAttribute('url').getValue() : '') || (mc && mc.getAttribute('url') ? mc.getAttribute('url').getValue() : '');
     var text = desc.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
     var ts = Date.parse(it.getChildText('pubDate') || '');
     return { title: String(it.getChildText('title') || '').trim(), link: String(it.getChildText('link') || '').trim().replace(/^http:/, 'https:'),
-             text: text, image: img, time: isNaN(ts) ? null : ts };
-  }).filter(function (x) { return x.title && /^https:\/\/(www\.)?ynet\.co\.il\//.test(x.link); });
-  var out = { feed: feed, source: 'ynet', items: items, fetched: Date.now() };
-  cache.put(ck, JSON.stringify(out), 180);
-  return out;
+             text: text, image: img, time: isNaN(ts) ? null : ts, source: source };
+  }).filter(function (x) { return x.title && allow.test(x.link); });
+  return { feed: feed, source: source, items: items, fetched: Date.now() };
+}
+/** Hamal (hamal.co.il) has no RSS: read the flashes from the data its own front page carries. */
+function hamal_() {
+  var r = UrlFetchApp.fetch('https://hamal.co.il/main', { headers: UA, muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return { error: 'news-http-' + r.getResponseCode() };
+  var m = r.getContentText().match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (!m) return { error: 'news-format' };
+  var list = ((((JSON.parse(m[1]) || {}).props || {}).pageProps || {}).items) || [];
+  var items = list.filter(function (x) { return x && x.active !== false && x.metaData && x.metaData.slug; }).slice(0, 30).map(function (x) {
+    var body = x.body || [], title = '', text = '', img = '';
+    body.forEach(function (b) {
+      if (b.type === 'title' && !title) title = String(b.value || '');
+      else if (b.type === 'text' && !text) text = String(b.value || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+      else if (!img && b.value) {
+        if (b.type === 'picture') img = typeof b.value === 'string' ? b.value : (b.value.url || b.value.src || '');
+        if (b.type === 'video') img = b.value.previewUrl || '';
+      }
+    });
+    var ts = x.publishedAt || Date.parse(x.createdAt || '');
+    return { title: title.trim(), link: 'https://hamal.co.il/main/' + encodeURIComponent(x.metaData.slug), text: text, image: /^https:/.test(img) ? img : '', time: ts || null, source: 'hamal' };
+  }).filter(function (x) { return x.title; });
+  return { feed: 'hamal', source: 'hamal', items: items, fetched: Date.now() };
 }
 
 // ---- AI answers: Gemini (free Google AI Studio key in Script properties: GEMINI_KEY) ----
