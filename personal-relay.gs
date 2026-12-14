@@ -212,10 +212,8 @@ function pair_() {
     var web = APP_URL + '#pair=' + encodeURIComponent(data);
     var app = 'ailife://pair?d=' + encodeURIComponent(data);
     page = '<h2>AI LIFE ✓</h2><p>החשבון ' + owner + ' מוכן לחיבור.</p>' +
-      '<a id="app" class="b" href="' + app + '" target="_top" style="display:none">חזרה לאפליקציה AI LIFE</a>' +
-      '<a id="web" class="b" href="' + web + '" target="_top">חזרה ל-AI LIFE והשלמת החיבור</a>' +
-      '<p id="alt" style="display:none;margin-top:16px;font-size:13px;opacity:.8">משתמש באתר ולא באפליקציה? <a href="' + web + '" target="_top" style="color:#7cc4ff">המשך באתר</a></p>' +
-      '<script>if(/Android/i.test(navigator.userAgent)){document.getElementById("app").style.display="inline-block";document.getElementById("web").style.display="none";document.getElementById("alt").style.display="block";}</script>';
+      '<a class="b" href="' + app + '" target="_top">📱 חזרה לאפליקציה בטלפון</a><br>' +
+      '<a class="b" style="background:#1e2a55" href="' + web + '" target="_top">💻 המשך באתר / במחשב</a>';
   }
   return HtmlService.createHtmlOutput(
     '<meta name="viewport" content="width=device-width,initial-scale=1"><div dir="rtl" style="font-family:system-ui,Arial;max-width:420px;margin:12vh auto;text-align:center;color:#e8eefc;background:#0b1230;padding:28px;border-radius:20px">' +
