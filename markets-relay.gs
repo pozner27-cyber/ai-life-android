@@ -121,7 +121,13 @@ var NEWS_FEEDS = { breaking: '1854', news: '2', sport: '3', economy: '6', digita
 function news_(feed) {
   if (feed === 'hamal') return cached_('news:hamal', 120, hamal_);
   if (feed === 'israelhayom') return cached_('news:ih', 180, function () {
-    return rss_('https://www.israelhayom.co.il/rss.xml', /^https:\/\/(www\.)?israelhayom\.co\.il\//, 'israelhayom', feed);
+    var direct = rss_('https://www.israelhayom.co.il/rss.xml', /^https:\/\/(www\.)?israelhayom\.co\.il\//, 'israelhayom', feed);
+    if (!direct.error && direct.items.length) return direct;
+    // israelhayom.co.il refuses Google's servers: use Google News' list of its newest articles instead
+    var g = rss_('https://news.google.com/rss/search?q=site:israelhayom.co.il+when:1d&hl=he&gl=IL&ceid=IL:he', /^https:\/\/news\.google\.com\//, 'israelhayom', feed);
+    if (g.items) g.items.forEach(function (x) { x.title = x.title.replace(/\s+-\s+ישראל היום\s*$/, ''); x.text = ''; });
+    if (g.items) g.items.sort(function (a, b) { return (b.time || 0) - (a.time || 0); });
+    return g;
   });
   var id = NEWS_FEEDS[feed] || NEWS_FEEDS.breaking;
   return cached_('news:' + id, 180, function () {
