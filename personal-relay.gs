@@ -48,7 +48,7 @@ function doGet(e) {
     switch (p.action) {
       case 'ping': out = { ok: true, email: Session.getEffectiveUser().getEmail(), telegram: !!PROPS.getProperty('TG_CHAT_ID'), telegramBot: !!PROPS.getProperty('TG_BOT_TOKEN') }; break;
       case 'mail': out = mail_(String(p.q || 'in:inbox'), Number(p.n) || 20); break;
-      case 'events': out = events_(Number(p.days) || 7); break;
+      case 'events': out = events_(Number(p.days) || 7, Number(p.from) || 0); break;
       case 'addevent': out = addEvent_(p); break;
       case 'drive': out = drive_(String(p.q || ''), Number(p.n) || 25); break;
       case 'tglink': out = tgLink_(); break;
@@ -86,10 +86,10 @@ function mail_(q, n) {
 
 /* ---------- Calendar ---------- */
 
-function events_(days) {
+function events_(days, from) {
   var now = new Date();
-  var start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  var end = new Date(start.getTime() + Math.min(days, 60) * 86400000);
+  var start = from ? new Date(from) : new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  var end = new Date(start.getTime() + Math.min(days, 62) * 86400000);
   var list = [];
   CalendarApp.getAllCalendars().forEach(function (cal) {
     if (cal.isHidden()) return;
@@ -101,7 +101,7 @@ function events_(days) {
     });
   });
   list.sort(function (a, b) { return a.start - b.start; });
-  return { items: list.slice(0, 200) };
+  return { items: list.slice(0, 400) };
 }
 
 function addEvent_(p) {
