@@ -10,6 +10,7 @@ function doGet(e) {
   var out;
   try {
     if (p.action === 'search') out = search_(String(p.q || '').slice(0, 60));
+    else if (p.action === 'ali') out = aliSearch_(String(p.q || '').slice(0, 100), Number(p.page) || 1, String(p.sort || ''));
     else out = quotes_(String(p.symbols || ''), String(p.range || '1mo'));
   } catch (err) {
     out = { error: String(err).slice(0, 200) };
@@ -67,5 +68,46 @@ function search_(q) {
   var out = { results: (j.quotes || []).filter(function (x) { return x.symbol && (x.quoteType === 'EQUITY' || x.quoteType === 'ETF' || x.quoteType === 'INDEX' || x.quoteType === 'MUTUALFUND'); })
     .map(function (x) { return { symbol: x.symbol, name: x.longname || x.shortname || x.symbol, exchange: x.exchDisp || x.exchange, type: x.quoteType }; }) };
   cache.put(key, JSON.stringify(out), 3600);
+  return out;
+}
+
+/**
+ * AliExpress product search through the official Affiliate API (AliExpress Portals).
+ * The owner stores the keys in Project Settings → Script properties (never in the app):
+ *   ALI_APP_KEY, ALI_APP_SECRET, ALI_TRACKING_ID
+ */
+function aliSearch_(q, page, sort) {
+  if (!q) return { products: [] };
+  var props = PropertiesService.getScriptProperties();
+  var key = props.getProperty('ALI_APP_KEY'), secret = props.getProperty('ALI_APP_SECRET'), tracking = props.getProperty('ALI_TRACKING_ID');
+  if (!key || !secret) return { error: 'ali-not-configured' };
+  var cache = CacheService.getScriptCache(), ck = 'ali:' + q.toLowerCase() + ':' + page + ':' + sort;
+  var hit = cache.get(ck);
+  if (hit) return JSON.parse(hit);
+  var params = {
+    app_key: key, method: 'aliexpress.affiliate.product.query', sign_method: 'sha256', timestamp: String(Date.now()),
+    keywords: q, page_no: String(page), page_size: '20', target_currency: 'ILS', target_language: 'HE', ship_to_country: 'IL',
+    fields: 'product_id,product_title,product_main_image_url,target_sale_price,target_original_price,discount,evaluate_rate,lastest_volume,promotion_link,product_detail_url,shop_name'
+  };
+  if (tracking) params.tracking_id = tracking;
+  if (['SALE_PRICE_ASC', 'SALE_PRICE_DESC', 'LAST_VOLUME_DESC'].indexOf(sort) >= 0) params.sort = sort;
+  var keys = Object.keys(params).sort(), base = '';
+  keys.forEach(function (k) { base += k + params[k]; });
+  var sig = Utilities.computeHmacSha256Signature(base, secret, Utilities.Charset.UTF_8)
+    .map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('').toUpperCase();
+  params.sign = sig;
+  var body = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
+  var r = UrlFetchApp.fetch('https://api-sg.aliexpress.com/sync', { method: 'post', contentType: 'application/x-www-form-urlencoded;charset=utf-8', payload: body, muteHttpExceptions: true });
+  var j = JSON.parse(r.getContentText());
+  if (j.error_response) return { error: 'ali-api', detail: (j.error_response.msg || j.error_response.code || '').toString().slice(0, 120) };
+  var resp = j.aliexpress_affiliate_product_query_response && j.aliexpress_affiliate_product_query_response.resp_result;
+  if (!resp || resp.resp_code !== 200) return { error: 'ali-api', detail: resp ? String(resp.resp_msg).slice(0, 120) : 'no response' };
+  var list = (resp.result && resp.result.products && resp.result.products.product) || [];
+  var out = { total: resp.result.total_record_count || list.length, products: list.map(function (x) {
+    return { id: String(x.product_id), title: x.product_title, image: x.product_main_image_url, price: Number(x.target_sale_price), original: Number(x.target_original_price) || null,
+             currency: 'ILS', discount: x.discount || null, rating: x.evaluate_rate || null, sold: x.lastest_volume || 0, shop: x.shop_name || null,
+             url: x.promotion_link || x.product_detail_url };
+  }) };
+  cache.put(ck, JSON.stringify(out), 1800);
   return out;
 }
