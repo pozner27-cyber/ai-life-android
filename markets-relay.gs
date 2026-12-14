@@ -10,6 +10,8 @@ function doGet(e) {
   var out;
   try {
     if (p.action === 'search') out = search_(String(p.q || '').slice(0, 60));
+    else if (p.action === 'ask') out = ask_(String(p.q || '').slice(0, 1500), String(p.lang || 'he'));
+    else if (p.action === 'askstatus') out = { configured: !!PropertiesService.getScriptProperties().getProperty('GEMINI_KEY') };
     else if (p.action === 'news') out = news_(String(p.feed || 'breaking'));
     else if (p.action === 'ali') out = aliSearch_(String(p.q || '').slice(0, 100), Number(p.page) || 1, String(p.sort || ''));
     else out = quotes_(String(p.symbols || ''), String(p.range || '1mo'));
@@ -134,4 +136,48 @@ function news_(feed) {
   var out = { feed: feed, source: 'ynet', items: items, fetched: Date.now() };
   cache.put(ck, JSON.stringify(out), 180);
   return out;
+}
+
+// ---- Gemini answers grounded with Google Search (free Google AI Studio key in Script properties: GEMINI_KEY) ----
+var ASK_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+function ask_(q, lang) {
+  if (!q) return { error: 'empty' };
+  var key = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY');
+  if (!key) return { error: 'ask-not-configured' };
+  var he = lang !== 'en';
+  var cache = CacheService.getScriptCache();
+  var ck = 'ask:' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, lang + '|' + q, Utilities.Charset.UTF_8));
+  var hit = cache.get(ck);
+  if (hit) return JSON.parse(hit);
+  var today = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM-dd HH:mm');
+  var sys = he
+    ? 'אתה העוזר של האפליקציה AI LIFE. ענה בעברית, בצורה מדויקת, ברורה ותמציתית (עד כ-200 מילים אלא אם ביקשו יותר). השתמש בחיפוש Google לכל עובדה עדכנית או ספציפית. אל תמציא עובדות; אם אינך בטוח, אמור זאת. אל תשתמש בכוכביות או בעיצוב Markdown כבד; רשימות קצרות עם מקפים מותרות. התאריך והשעה עכשיו בישראל: ' + today + '.'
+    : 'You are the assistant of the AI LIFE app. Answer in English, accurately, clearly and concisely (about 200 words unless asked for more). Use Google Search for any current or specific fact. Never invent facts; say so if unsure. Avoid heavy Markdown; short dash lists are fine. Current date and time in Israel: ' + today + '.';
+  var lastErr = '';
+  for (var i = 0; i < ASK_MODELS.length * 2; i++) {
+    var model = ASK_MODELS[i % ASK_MODELS.length];
+    var grounded = i < ASK_MODELS.length; // first try every model with Google Search, then without
+    var body = { systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: q }] }],
+                 generationConfig: { temperature: 0.3, maxOutputTokens: 1200 } };
+    if (grounded) body.tools = [{ google_search: {} }];
+    var r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+      method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true,
+      headers: { 'x-goog-api-key': key } });
+    var code = r.getResponseCode();
+    if (code !== 200) { lastErr = code + ' ' + r.getContentText().slice(0, 200); continue; }
+    var j = JSON.parse(r.getContentText());
+    var c = (j.candidates || [])[0];
+    var text = c && c.content && c.content.parts ? c.content.parts.map(function (x) { return x.text || ''; }).join('').trim() : '';
+    if (!text) { lastErr = 'empty-answer'; continue; }
+    var gm = c.groundingMetadata || {};
+    var seen = {};
+    var sources = (gm.groundingChunks || []).map(function (ch) { return ch.web; }).filter(function (w) {
+      if (!w || !w.uri || seen[w.title]) return false; seen[w.title] = 1; return true;
+    }).slice(0, 6).map(function (w) { return { title: w.title || '', url: w.uri }; });
+    var out = { answer: text, model: model, grounded: grounded && !!gm.groundingChunks, sources: sources,
+                queries: gm.webSearchQueries || [], at: Date.now() };
+    cache.put(ck, JSON.stringify(out), 600);
+    return out;
+  }
+  return { error: /\b429\b/.test(lastErr) ? 'ask-quota' : /\b40[03]\b/.test(lastErr) ? 'ask-key' : 'ask-failed', detail: lastErr };
 }
