@@ -180,7 +180,9 @@ function gather_(q, he) {
   if (/היום|אתמול|השבוע|עכשיו|חדשות|מבזק|קרה|הודיע|נבחר|מלחמה|בחירות|today|yesterday|this week|news|latest|current|announced|happened/i.test(q)) {
     try {
       var n = news_('breaking');
-      if (n && n.items && n.items.length) docs.push({ title: 'מבזקי ynet', url: 'https://www.ynet.co.il/news/category/184', text: n.items.slice(0, 20).map(function (i) { return '- ' + i.title; }).join('\n') });
+      if (n && n.items && n.items.length) docs.push({ title: 'מבזקי ynet', url: 'https://www.ynet.co.il/news/category/184',
+        text: 'כותרות המבזקים האחרונים מ-ynet (חדשות אמיתיות ועדכניות, עם שעת פרסום):\n' + n.items.slice(0, 25).map(function (i) {
+          return '- ' + (i.time ? Utilities.formatDate(new Date(i.time), 'Asia/Jerusalem', 'dd/MM HH:mm') + ' ' : '') + i.title; }).join('\n') });
     } catch (e) { /* optional */ }
   }
   return docs;
@@ -192,7 +194,7 @@ function ask_(q, lang) {
   if (!key) return { error: 'ask-not-configured' };
   var he = lang !== 'en';
   var cache = CacheService.getScriptCache();
-  var ck = 'ask4:' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, lang + '|' + q, Utilities.Charset.UTF_8));
+  var ck = 'ask5:' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, lang + '|' + q, Utilities.Charset.UTF_8));
   var hit = cache.get(ck);
   if (hit) return JSON.parse(hit);
   var today = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'yyyy-MM-dd HH:mm');
