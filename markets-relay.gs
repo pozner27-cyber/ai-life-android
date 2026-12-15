@@ -14,6 +14,7 @@ function doGet(e) {
     else if (p.action === 'models') out = models_();
     else if (p.action === 'askstatus') out = { configured: !!PropertiesService.getScriptProperties().getProperty('GEMINI_KEY') };
     else if (p.action === 'news') out = news_(String(p.feed || 'breaking'));
+    else if (p.action === 'alerts') out = alerts_();
     else if (p.action === 'ali') out = aliSearch_(String(p.q || '').slice(0, 100), Number(p.page) || 1, String(p.sort || ''));
     else out = quotes_(String(p.symbols || ''), String(p.range || '1mo'));
   } catch (err) {
@@ -179,6 +180,25 @@ function hamal_() {
     return { title: title.trim(), link: 'https://hamal.co.il/main/' + encodeURIComponent(x.metaData.slug), text: text, image: /^https:/.test(img) ? img : '', time: ts || null, source: 'hamal' };
   }).filter(function (x) { return x.title; });
   return { feed: 'hamal', source: 'hamal', items: items, fetched: Date.now() };
+}
+
+// ---- Red alerts: Tzeva Adom's public feeds (the Home Front Command's own feed only answers Israeli addresses) ----
+function alerts_() {
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get('alerts');
+  if (hit) return JSON.parse(hit);
+  var reqs = [
+    { url: 'https://api.tzevaadom.co.il/notifications', headers: UA, muteHttpExceptions: true },
+    { url: 'https://api.tzevaadom.co.il/alerts-history', headers: UA, muteHttpExceptions: true },
+  ];
+  var rs = UrlFetchApp.fetchAll(reqs);
+  var now = [], hist = [];
+  try { if (rs[0].getResponseCode() === 200) now = JSON.parse(rs[0].getContentText() || '[]') || []; } catch (e) { now = []; }
+  try { if (rs[1].getResponseCode() === 200) hist = JSON.parse(rs[1].getContentText() || '[]') || []; } catch (e) { hist = []; }
+  if (rs[1].getResponseCode() !== 200 && rs[0].getResponseCode() !== 200) return { error: 'alerts-http-' + rs[1].getResponseCode() };
+  var out = { now: now, history: hist.slice(0, 50), fetched: Date.now() };
+  try { cache.put('alerts', JSON.stringify(out), 10); } catch (e) { /* too big */ }
+  return out;
 }
 
 // ---- AI answers: Gemini (free Google AI Studio key in Script properties: GEMINI_KEY) ----
