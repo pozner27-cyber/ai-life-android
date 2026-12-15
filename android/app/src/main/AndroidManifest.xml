@@ -33,6 +33,16 @@
 
         </activity>
 
+        <!-- typing window opened from the widget's question bar -->
+        <activity
+            android:name=".QuickAskActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.ailife.app.quickask"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize"
+            android:theme="@style/QuickAskTheme" />
+
         <!-- AI LIFE home-screen widget -->
         <receiver android:name=".AiLifeWidget" android:exported="false" android:label="AI LIFE">
             <intent-filter>

@@ -143,6 +143,10 @@ public class AiLifeWidget extends AppWidgetProvider {
         v.setViewVisibility(R.id.empty, empty == null ? View.GONE : View.VISIBLE);
 
         v.setOnClickPendingIntent(R.id.header, open(ctx, "home", 1));
+        Intent ask = new Intent(ctx, QuickAskActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        v.setOnClickPendingIntent(R.id.ask_bar, PendingIntent.getActivity(ctx, 8, ask, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        Intent askVoice = new Intent(ctx, QuickAskActivity.class).putExtra("voice", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        v.setOnClickPendingIntent(R.id.ask_mic, PendingIntent.getActivity(ctx, 9, askVoice, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         v.setOnClickPendingIntent(R.id.events, open(ctx, "calendar", 2));
         v.setOnClickPendingIntent(R.id.btn_chat, open(ctx, "home", 3));
         v.setOnClickPendingIntent(R.id.btn_cal, open(ctx, "calendar", 4));

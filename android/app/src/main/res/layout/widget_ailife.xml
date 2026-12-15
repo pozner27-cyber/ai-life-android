@@ -55,6 +55,40 @@
             android:textSize="18sp" />
     </LinearLayout>
 
+
+    <!-- "What can I do for you today?" bar: opens a small typing window over the home screen -->
+    <LinearLayout
+        android:id="@+id/ask_bar"
+        android:layout_width="match_parent"
+        android:layout_height="42dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/widget_ask"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingEnd="6dp">
+
+        <TextView
+            android:id="@+id/ask_text"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:maxLines="1"
+            android:text="מה לעשות בשבילך היום?"
+            android:textColor="#C9D3F5"
+            android:textDirection="rtl"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/ask_mic"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/widget_mic_bg"
+            android:gravity="center"
+            android:text="🎤"
+            android:textSize="15sp" />
+    </LinearLayout>
+
     <LinearLayout
         android:id="@+id/events"
         android:layout_width="match_parent"
