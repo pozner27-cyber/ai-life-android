@@ -86,6 +86,12 @@ function aliSearch_(q, page, sort) {
   var props = PropertiesService.getScriptProperties();
   var key = props.getProperty('ALI_APP_KEY'), secret = props.getProperty('ALI_APP_SECRET'), tracking = props.getProperty('ALI_TRACKING_ID');
   if (!key || !secret) return { error: 'ali-not-configured' };
+  // AliExpress search only understands English: translate a Hebrew query first (free, built into Apps Script).
+  var asked = q, searched = q;
+  if (/[\u0590-\u05FF]/.test(q)) {
+    try { searched = LanguageApp.translate(q, 'iw', 'en') || q; } catch (e) { searched = q; }
+    q = searched;
+  }
   var cache = CacheService.getScriptCache(), ck = 'ali:' + q.toLowerCase() + ':' + page + ':' + sort;
   var hit = cache.get(ck);
   if (hit) return JSON.parse(hit);
@@ -108,7 +114,7 @@ function aliSearch_(q, page, sort) {
   var resp = j.aliexpress_affiliate_product_query_response && j.aliexpress_affiliate_product_query_response.resp_result;
   if (!resp || resp.resp_code !== 200) return { error: 'ali-api', detail: resp ? String(resp.resp_msg).slice(0, 120) : 'no response' };
   var list = (resp.result && resp.result.products && resp.result.products.product) || [];
-  var out = { total: resp.result.total_record_count || list.length, products: list.map(function (x) {
+  var out = { searched: searched, asked: asked, total: resp.result.total_record_count || list.length, products: list.map(function (x) {
     return { id: String(x.product_id), title: x.product_title, image: x.product_main_image_url, price: Number(x.target_sale_price), original: Number(x.target_original_price) || null,
              currency: 'ILS', discount: x.discount || null, rating: x.evaluate_rate || null, sold: x.lastest_volume || 0, shop: x.shop_name || null,
              url: x.promotion_link || x.product_detail_url };
