@@ -15,6 +15,7 @@ function doGet(e) {
     else if (p.action === 'askstatus') out = { configured: !!PropertiesService.getScriptProperties().getProperty('GEMINI_KEY') };
     else if (p.action === 'news') out = news_(String(p.feed || 'breaking'));
     else if (p.action === 'alerts') out = alerts_();
+    else if (p.action === 'aliitem') out = aliItem_(String(p.ids || '').slice(0, 200));
     else if (p.action === 'ali') out = aliSearch_(String(p.q || '').slice(0, 100), Number(p.page) || 1, String(p.sort || ''));
     else out = quotes_(String(p.symbols || ''), String(p.range || '1mo'));
   } catch (err) {
@@ -120,6 +121,42 @@ function aliSearch_(q, page, sort) {
              url: x.promotion_link || x.product_detail_url };
   }) };
   cache.put(ck, JSON.stringify(out), 1800);
+  return out;
+}
+
+// One or more specific AliExpress products by id (for price tracking): current price, title, link.
+function aliItem_(ids) {
+  ids = ids.split(',').map(function (x) { return x.replace(/\D/g, ''); }).filter(String).slice(0, 10).join(',');
+  if (!ids) return { products: [] };
+  var props = PropertiesService.getScriptProperties();
+  var key = props.getProperty('ALI_APP_KEY'), secret = props.getProperty('ALI_APP_SECRET'), tracking = props.getProperty('ALI_TRACKING_ID');
+  if (!key || !secret) return { error: 'ali-not-configured' };
+  var cache = CacheService.getScriptCache(), ck = 'aliitem:' + ids;
+  var hit = cache.get(ck);
+  if (hit) return JSON.parse(hit);
+  var params = {
+    app_key: key, method: 'aliexpress.affiliate.productdetail.get', sign_method: 'sha256', timestamp: String(Date.now()),
+    product_ids: ids, target_currency: 'ILS', target_language: 'HE', country: 'IL',
+    fields: 'product_id,product_title,product_main_image_url,target_sale_price,target_original_price,discount,evaluate_rate,lastest_volume,promotion_link,product_detail_url,shop_name'
+  };
+  if (tracking) params.tracking_id = tracking;
+  var keys = Object.keys(params).sort(), base = '';
+  keys.forEach(function (k) { base += k + params[k]; });
+  params.sign = Utilities.computeHmacSha256Signature(base, secret, Utilities.Charset.UTF_8)
+    .map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('').toUpperCase();
+  var body = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
+  var r = UrlFetchApp.fetch('https://api-sg.aliexpress.com/sync', { method: 'post', contentType: 'application/x-www-form-urlencoded;charset=utf-8', payload: body, muteHttpExceptions: true });
+  var j = JSON.parse(r.getContentText());
+  if (j.error_response) return { error: 'ali-api', detail: (j.error_response.msg || j.error_response.code || '').toString().slice(0, 120) };
+  var resp = j.aliexpress_affiliate_productdetail_get_response && j.aliexpress_affiliate_productdetail_get_response.resp_result;
+  if (!resp || resp.resp_code !== 200) return { error: 'ali-api', detail: resp ? String(resp.resp_msg).slice(0, 120) : 'no response' };
+  var list = (resp.result && resp.result.products && resp.result.products.product) || [];
+  var out = { products: list.map(function (x) {
+    return { id: String(x.product_id), title: x.product_title, image: x.product_main_image_url, price: Number(x.target_sale_price), original: Number(x.target_original_price) || null,
+             currency: 'ILS', discount: x.discount || null, rating: x.evaluate_rate || null, sold: x.lastest_volume || 0, shop: x.shop_name || null,
+             url: x.promotion_link || x.product_detail_url };
+  }) };
+  cache.put(ck, JSON.stringify(out), 1200);
   return out;
 }
 
