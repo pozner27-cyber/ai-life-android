@@ -15,6 +15,7 @@ function doGet(e) {
     else if (p.action === 'askstatus') out = { configured: !!PropertiesService.getScriptProperties().getProperty('GEMINI_KEY') };
     else if (p.action === 'news') out = news_(String(p.feed || 'breaking'));
     else if (p.action === 'alerts') out = alerts_();
+    else if (p.action === 'plan') out = plan_(String(p.q || '').slice(0, 1500), String(p.lang || 'he'));
     else if (p.action === 'aliitem') out = aliItem_(String(p.ids || '').slice(0, 200));
     else if (p.action === 'ali') out = aliSearch_(String(p.q || '').slice(0, 100), Number(p.page) || 1, String(p.sort || ''));
     else out = quotes_(String(p.symbols || ''), String(p.range || '1mo'));
@@ -350,6 +351,27 @@ function ask_(q, lang) {
   var out = { answer: text, model: model, grounded: grounded, basis: grounded ? 'google' : (docs.length ? 'sources' : 'model'), sources: sources, at: Date.now(), tried: tried };
   cache.put(ck, JSON.stringify(out), 600);
   return out;
+}
+
+// ---- The AI agent's planner (Gemini): free text → the app's actions as JSON. Same text as PLAN_SYSTEM in src/lib/ai-plan.ts ----
+var PLAN_SYSTEM = "You are the planner of AI LIFE, a personal assistant app in Israel. Turn the user's request (Hebrew or English) into actions.\nReply with JSON only: {\"steps\":[{\"tool\":\"<name>\",\"args\":{...}}],\"say\":\"<short reply in the user's language, only if no tool fits>\"}.\nUse as few steps as needed, in order. Dates/times: ISO \"YYYY-MM-DDTHH:MM\" in Israel time, relative to NOW below.\nTools:\n- weather {place?, day?: 0 today..6}  (no place = user's location)\n- currency {code: \"USD\"|\"EUR\"|\"GBP\"|..., amount?, to?: \"ILS\"}\n- markets {kind: \"stock\"|\"crypto\", query}  e.g. \"Apple\", \"bitcoin\", \"TA-35\"\n- news {}  latest headlines\n- info {query}  facts / web search\n- write {prompt}  write, translate, summarize, brainstorm, explain at length\n- music {query}  find/play songs\n- product {query, maxPrice?}  shopping / prices\n- realestate {city, mode: \"rent\"|\"sale\", minRooms?, maxRooms?, maxPrice?}\n- insurance {kind: \"car\"|\"home\"|\"health\"}\n- travel {destination, kind?: \"flights\"|\"hotels\"}\n- reminder {text, at?: ISO, repeat?: \"none\"|\"daily\"|\"weekly\"}\n- event {title, start: ISO, allDay?: bool}   add to calendar\n- calendar {days?}   show upcoming events\n- mail {query?}      show unread / search mail\n- listadd {items: [..]}  shopping list; listshow {}\n- note {text}\n- whatsapp {to?, text}\n- navigate {query}  directions to a place\n- shabbat {}  candle lighting times; alerts {}  Red Alert / Home Front\n- watch {step: <one step above>, frequency: \"hourly\"|\"daily\"|\"weekly\", time?: \"HH:MM\", above?: number, below?: number, rain?: bool}  a recurring automated check/alert\nIf the request is just chat or a question about you, return {\"steps\":[],\"say\":\"...\"}.";
+function plan_(q, lang) {
+  if (!q) return { error: 'empty' };
+  var key = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY');
+  if (!key) return { error: 'ask-not-configured' };
+  var now = Utilities.formatDate(new Date(), 'Asia/Jerusalem', "yyyy-MM-dd'T'HH:mm EEEE");
+  var sys = PLAN_SYSTEM + '\nNOW (Israel): ' + now + '. User language: ' + (lang === 'en' ? 'English' : 'Hebrew') + '.';
+  var lastErr = '';
+  for (var i = 0; i < ASK_MODELS.length; i++) {
+    var r = gemini_(ASK_MODELS[i], { systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: q }] }],
+      generationConfig: { temperature: 0.1, maxOutputTokens: 700, responseMimeType: 'application/json' } }, key);
+    if (r.code === 200) {
+      var c = (r.json.candidates || [])[0];
+      var text = c && c.content && c.content.parts ? c.content.parts.map(function (x) { return x.text || ''; }).join('').trim() : '';
+      if (text) return { plan: text, model: ASK_MODELS[i] };
+    } else lastErr = r.code + ' ' + r.text;
+  }
+  return { error: /^429/.test(lastErr) ? 'ask-quota' : 'ask-failed' };
 }
 
 function models_() {
