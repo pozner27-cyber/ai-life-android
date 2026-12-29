@@ -360,7 +360,9 @@ function plan_(q, lang) {
   var key = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY');
   if (!key) return { error: 'ask-not-configured' };
   var now = Utilities.formatDate(new Date(), 'Asia/Jerusalem', "yyyy-MM-dd'T'HH:mm EEEE");
-  var sys = PLAN_SYSTEM + '\nNOW (Israel): ' + now + '. User language: ' + (lang === 'en' ? 'English' : 'Hebrew') + '.';
+  var week = [];
+  for (var d = 1; d <= 7; d++) week.push(Utilities.formatDate(new Date(Date.now() + d * 86400000), 'Asia/Jerusalem', 'EEEE yyyy-MM-dd'));
+  var sys = PLAN_SYSTEM + '\nNOW (Israel): ' + now + '. Next days: ' + week.join('; ') + '. User language: ' + (lang === 'en' ? 'English' : 'Hebrew') + '.';
   var lastErr = '';
   for (var i = 0; i < ASK_MODELS.length; i++) {
     var r = gemini_(ASK_MODELS[i], { systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: q }] }],
