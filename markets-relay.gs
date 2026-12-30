@@ -16,6 +16,7 @@ function doGet(e) {
     else if (p.action === 'news') out = news_(String(p.feed || 'breaking'));
     else if (p.action === 'alerts') out = alerts_();
     else if (p.action === 'plan') out = plan_(String(p.q || '').slice(0, 1500), String(p.lang || 'he'));
+    else if (p.action === 'crew') out = agent_('crew', String(p.q || '').slice(0, 3000), String(p.lang || 'he'));
     else if (p.action === 'aliitem') out = aliItem_(String(p.ids || '').slice(0, 200));
     else if (p.action === 'ali') out = aliSearch_(String(p.q || '').slice(0, 100), Number(p.page) || 1, String(p.sort || ''));
     else out = quotes_(String(p.symbols || ''), String(p.range || '1mo'));
@@ -382,4 +383,40 @@ function models_() {
   var r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { muteHttpExceptions: true, headers: { 'x-goog-api-key': key } });
   var j = JSON.parse(r.getContentText());
   return { models: (j.models || []).filter(function (x) { return (x.supportedGenerationMethods || []).indexOf('generateContent') >= 0; }).map(function (x) { return x.name.replace('models/', ''); }) };
+}
+
+
+/* ---------- AI agent team: coordinator ("crew") and decision maker ("decide") ---------- */
+var CREW_SYSTEM = "You are the coordinator of AI LIFE, a personal assistant app in Israel. A team of specialist agents researches with real data; you split the user's request between them.\nReply with JSON only: {\"goal\":\"<the user's goal in one short line, in the user's language>\",\"agents\":[{\"agent\":\"<name>\",\"task\":\"<what this agent checks, short, user's language>\",\"steps\":[{\"tool\":\"<tool>\",\"args\":{...}}]}],\"say\":\"<only if no research is needed: a short direct reply>\"}\nAgents and the ONLY research tools each may use:\n- shopping: product {query (in English when possible), maxPrice?}\n- realestate: realestate {city, mode: \"rent\"|\"sale\", minRooms?, maxRooms?, maxPrice?}\n- money: currency {code, amount?, to?}; markets {kind: \"stock\"|\"crypto\", query}\n- weather: weather {place?, day?: 0 today..6}\n- travel: travel {destination, kind?: \"flights\"|\"hotels\"}; weather {place, day?}\n- knowledge: info {query}; news {}\n- insurance: insurance {kind: \"car\"|\"home\"|\"health\"}\n- schedule: calendar {days?}; mail {query?}\n- home: listshow {}; shabbat {}; alerts {}\nRules: 1 to 4 agents, at most 2 steps each, only the agents the goal really needs. Use the user's saved preferences (below) to fill missing details, e.g. their city or budget. Never plan actions here (reminders, messages, lists) — the decision step does that after the research. Dates are relative to NOW below.";
+var DECIDE_SYSTEM = "You are the decision maker of AI LIFE, a personal assistant app in Israel. You get the user's request, their saved preferences and decisions, and what specialist agents found with real data (each finding names its source).\nChoose the best course of action for the user and reply with JSON only:\n{\"summary\":\"<2-4 sentences answering the user directly in their language, using the real numbers from the findings>\",\"recommendation\":\"<one line: what to do>\",\"reasons\":[\"<short reason>\", \"...\"],\"actions\":[{\"tool\":\"<tool>\",\"args\":{...}}],\"remember\":[\"<a preference or decision the user stated in THIS request, worth remembering>\"]}\nAllowed action tools (at most 3, only when they clearly serve the goal): reminder {text, at?: ISO}; event {title, start: ISO, allDay?}; listadd {items:[..]}; note {text}; whatsapp {to?, text}; navigate {query}; watch {step: {tool, args}, frequency: \"hourly\"|\"daily\"|\"weekly\", time?: \"HH:MM\", above?, below?, rain?} (watch steps may use product, realestate, currency, markets, weather, insurance).\nRules: never invent prices, facts, products or sources that are not in the findings. If a finding failed or is missing, say so plainly. Respect the user's saved preferences. \"remember\" holds only things the user said now (budget, city, brand, a decision), never your own guesses; [] if none. Dates/times: ISO \"YYYY-MM-DDTHH:MM\" Israel time, relative to NOW below.";
+
+/** Long requests (the decision step sends the agents' findings) come as POST {role, q, lang}. */
+function doPost(e) {
+  var out;
+  try {
+    var b = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    out = (b.role === 'crew' || b.role === 'decide') ? agent_(b.role, String(b.q || '').slice(0, 9000), String(b.lang || 'he')) : { error: 'unknown' };
+  } catch (err) { out = { error: String(err).slice(0, 200) }; }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function agent_(role, q, lang) {
+  if (!q) return { error: 'empty' };
+  var key = PropertiesService.getScriptProperties().getProperty('GEMINI_KEY');
+  if (!key) return { error: 'ask-not-configured' };
+  var now = Utilities.formatDate(new Date(), 'Asia/Jerusalem', "yyyy-MM-dd'T'HH:mm EEEE");
+  var week = [];
+  for (var d = 1; d <= 7; d++) week.push(Utilities.formatDate(new Date(Date.now() + d * 86400000), 'Asia/Jerusalem', 'EEEE yyyy-MM-dd'));
+  var sys = (role === 'crew' ? CREW_SYSTEM : DECIDE_SYSTEM) + '\nNOW (Israel): ' + now + '. Next days: ' + week.join('; ') + '. User language: ' + (lang === 'en' ? 'English' : 'Hebrew') + '.';
+  var lastErr = '';
+  for (var i = 0; i < ASK_MODELS.length; i++) {
+    var r = gemini_(ASK_MODELS[i], { systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: q }] }],
+      generationConfig: { temperature: role === 'crew' ? 0.1 : 0.3, maxOutputTokens: 1200, responseMimeType: 'application/json' } }, key);
+    if (r.code === 200) {
+      var c = (r.json.candidates || [])[0];
+      var text = c && c.content && c.content.parts ? c.content.parts.map(function (x) { return x.text || ''; }).join('').trim() : '';
+      if (text) return { plan: text, model: ASK_MODELS[i] };
+    } else lastErr = r.code + ' ' + r.text;
+  }
+  return { error: /^429/.test(lastErr) ? 'ask-quota' : 'ask-failed' };
 }
